@@ -1,0 +1,34 @@
+# Node.js
+node_modules/
+.next/
+dist/
+build/
+.env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+celery.log
+
+# Environment/Secrets
+.env
+.env.local
+.env.*.local
+.flaskenv
+
+# Data Files
+*.csv
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# Misc
+.vscode/
+.idea/
+.next/

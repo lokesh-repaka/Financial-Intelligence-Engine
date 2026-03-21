@@ -1,0 +1,18 @@
+version: '3.8'
+services:
+  postgres:
+    # Enterprise-grade PostgreSQL wrapped with pgvector specifically for AI and Machine Learning applications
+    image: pgvector/pgvector:pg16
+    container_name: finance_engine_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: finance_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
