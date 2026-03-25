@@ -1,0 +1,23 @@
+artifact_path: /Users/lokeshrepaka/Desktop/Finance anomoly detection/backend/mlflow_artifacts/1/models/m-1f4a64f1f027464894d26a67684ec66c/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.pkl
+    predict_fn: predict
+    python_version: 3.12.6
+  sklearn:
+    code: null
+    pickled_model: model.pkl
+    serialization_format: cloudpickle
+    sklearn_version: 1.8.0
+    skops_trusted_types: null
+mlflow_version: 3.10.1
+model_id: m-1f4a64f1f027464894d26a67684ec66c
+model_size_bytes: 229553
+model_uuid: m-1f4a64f1f027464894d26a67684ec66c
+prompts: null
+run_id: 213fcbc664034712b9e019b622484349
+utc_time_created: '2026-03-23 11:37:27.721615'

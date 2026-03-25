@@ -57,3 +57,13 @@ class OpenAIClient(ILLMClient):
             return response.data[0].embedding
         except Exception as e:
             raise LLMError(f"OpenAI embedding failed: {str(e)}")
+
+    async def embed_local(self, text: str) -> List[float]:
+        try:
+            from app.services.embedding_service import LocalEmbeddingService
+            # Simple singleton-like behavior inside the client
+            if not hasattr(self, "_local_embed"):
+                self._local_embed = LocalEmbeddingService()
+            return self._local_embed.embed_text(text)
+        except Exception as e:
+            raise LLMError(f"Local embedding failed: {str(e)}")

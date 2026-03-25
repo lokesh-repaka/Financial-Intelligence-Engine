@@ -15,7 +15,7 @@ from app.api.dependencies import get_tenant_repo
 from app.core.interfaces.repo_interface import ITenantRepo
 from app.core.exceptions import LLMError, ValidationError, NotFoundError, ProcessingError, BaseAppException
 from app.domain.schemas.common import APIResponse, ErrorDetail, ResponseMeta
-from app.api.v1 import auth, upload, pipeline, dashboard, anomalies, config, insights, reports, copilot
+from app.api.v1 import auth, upload, pipeline, dashboard, anomalies, config, insights, reports, copilot, feedback, contracts, playbooks
 
 # ENH-01: Rate Limiting
 limiter = Limiter(key_func=get_remote_address)
@@ -46,7 +46,6 @@ async def startup_event():
         print("=" * len(critical_msg))
         print(critical_msg)
         print("=" * len(critical_msg))
-        # In production, we might want to sys.exit(1) here
     else:
         print("Environment validation successful. System starting...")
 
@@ -99,6 +98,9 @@ app.include_router(config.router, prefix=f"{settings.API_V1_STR}/config", tags=[
 app.include_router(insights.router, prefix=f"{settings.API_V1_STR}/insights", tags=["insights"])
 app.include_router(reports.router, prefix=f"{settings.API_V1_STR}/reports", tags=["reports"])
 app.include_router(copilot.router, prefix=f"{settings.API_V1_STR}/copilot", tags=["copilot"])
+app.include_router(feedback.router, prefix=f"{settings.API_V1_STR}/feedback", tags=["feedback"])
+app.include_router(contracts.router, prefix=f"{settings.API_V1_STR}/contracts", tags=["contracts"])
+app.include_router(playbooks.router, prefix=f"{settings.API_V1_STR}/playbooks", tags=["playbooks"])
 
 @app.get("/")
 async def root():

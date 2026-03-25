@@ -1,6 +1,7 @@
 from typing import Dict, Any, List
 from app.core.interfaces.tool_interface import ITool, ToolResult
 from app.config import settings
+from datetime import datetime
 
 class RuleEngineTool(ITool):
     @property
@@ -9,12 +10,11 @@ class RuleEngineTool(ITool):
 
     @property
     def description(self) -> str:
-        return "Checks transactions against known policy rules. Returns a score and list of violated rules."
+        return "Checks transactions against known policy rules and contract compliance (overages, mismatches)."
 
     async def run(self, input_data: Dict[str, Any]) -> ToolResult:
         """
         input_data should be a dictionary containing transaction and feature data.
-        Expected keys: amount, is_weekend, is_month_end, deviation_ratio, txn_count_last_24h, freq_ratio, etc.
         """
         flags = []
         score_contribution = 0
@@ -25,6 +25,11 @@ class RuleEngineTool(ITool):
         deviation_ratio = input_data.get("deviation_ratio")
         txn_count_last_24h = input_data.get("txn_count_last_24h", 0)
         freq_ratio = input_data.get("freq_ratio")
+        
+        # GAP-7 Compliance Context (from RAG or predefined terms)
+        compliance = input_data.get("compliance_context", {})
+
+        # --- Standard Policy Rules ---
 
         # Rule 1 — Large Transaction
         if amount > settings.LARGE_TXN_THRESHOLD:
@@ -52,6 +57,30 @@ class RuleEngineTool(ITool):
             flags.append(f"Transaction frequency is {freq_ratio:.1f}x above user baseline")
             score_contribution += 30
 
+        # --- GAP-7: Extended Compliance Rules ---
+
+        # GAP-7.2: Contract Overage
+        max_limit = compliance.get("max_billing_limit")
+        if max_limit and amount > max_limit:
+            flags.append(f"Contract Compliance: Amount ${amount} exceeds billing limit of ${max_limit}")
+            score_contribution += 50
+
+        # GAP-7.3: Contract Expiry
+        expiry_date = compliance.get("contract_expiry")
+        if expiry_date:
+            if isinstance(expiry_date, str):
+                expiry_date = datetime.fromisoformat(expiry_date)
+            if datetime.now() > expiry_date:
+                flags.append(f"Contract Compliance: Transaction with expired vendor contract (expired: {expiry_date.date()})")
+                score_contribution += 40
+
+        # GAP-7.4: Pricing Mismatch
+        expected_price = compliance.get("agreed_unit_price")
+        actual_price = compliance.get("unit_price") # provided in metadata if available
+        if expected_price and actual_price and actual_price > expected_price:
+            flags.append(f"Contract Compliance: Price mismatch. Actual ${actual_price} vs Agreed ${expected_price}")
+            score_contribution += 30
+
         normalized_score = min(score_contribution, 100) / 100.0
         is_anomaly = normalized_score > settings.RULE_ANOMALY_THRESHOLD
         
@@ -59,5 +88,5 @@ class RuleEngineTool(ITool):
             score=normalized_score,
             is_anomaly=is_anomaly,
             raw_output={"flags": flags, "rules_triggered": len(flags)},
-            confidence=1.0 # Rules are deterministic
+            confidence=1.0 
         )

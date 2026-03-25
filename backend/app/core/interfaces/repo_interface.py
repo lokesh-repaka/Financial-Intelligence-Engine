@@ -7,6 +7,9 @@ from app.domain.models.feature import Feature
 from app.domain.models.agent_log import AgentLog
 from app.domain.models.report import Report
 from app.domain.models.tenant import Tenant
+from app.domain.models.contract import Contract
+from app.domain.models.playbook import RemediationPlaybook
+from app.domain.models.feedback import AnomalyFeedback
 
 class ITransactionRepo(ABC):
     @abstractmethod
@@ -92,4 +95,43 @@ class ITenantConfigRepo(ABC):
 
     @abstractmethod
     async def upsert(self, tenant_id: UUID, config_data: Dict[str, Any]) -> Dict[str, Any]:
+        pass
+
+class IContractRepo(ABC):
+    @abstractmethod
+    async def create(self, data: Dict[str, Any]) -> Contract:
+        pass
+
+    @abstractmethod
+    async def get_by_id(self, contract_id: UUID) -> Optional[Contract]:
+        pass
+
+    @abstractmethod
+    async def search_evidence(self, tenant_id: UUID, embedding: List[float], limit: int = 3) -> List[Dict[str, Any]]:
+        pass
+
+class IPlaybookRepo(ABC):
+    @abstractmethod
+    async def create(self, data: Dict[str, Any]) -> RemediationPlaybook:
+        pass
+
+    @abstractmethod
+    async def search_remediation(self, tenant_id: UUID, embedding: List[float], limit: int = 1) -> Optional[Dict[str, Any]]:
+        pass
+
+class IFeedbackRepo(ABC):
+    @abstractmethod
+    async def create(self, data: Dict[str, Any]) -> AnomalyFeedback:
+        pass
+
+    @abstractmethod
+    async def get_by_anomaly_id(self, anomaly_id: UUID) -> Optional[AnomalyFeedback]:
+        pass
+
+    @abstractmethod
+    async def get_unprocessed_count(self, tenant_id: UUID) -> int:
+        pass
+
+    @abstractmethod
+    async def mark_processed(self, tenant_id: UUID):
         pass

@@ -11,7 +11,8 @@ import {
   BarChart3,
   Settings,
   LogOut,
-  FileText
+  FileText,
+  Library
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -25,6 +26,7 @@ const navItems = [
   { name: 'Upload Data', href: '/upload', icon: Upload },
   { name: 'Anomalies', href: '/anomalies', icon: ShieldAlert },
   { name: 'AI Copilot', href: '/copilot', icon: MessageSquare },
+  { name: 'Contracts Hub', href: '/contracts-hub', icon: Library },
   { name: 'Insights', href: '/insights', icon: BarChart3 },
   { name: 'Reports', href: '/reports', icon: FileText },
 ];

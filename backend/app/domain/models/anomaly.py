@@ -16,7 +16,10 @@ class Anomaly(Base):
     risk_level = Column(String(10), nullable=False) # CHECK IN ('Low', 'Medium', 'High')
     agent_narrative = Column(Text, nullable=True)
     confidence = Column(Numeric(4, 3), nullable=False) # CHECK 0-1
+    confidence_breakdown = Column(JSONB, nullable=True) # Factor scores
     tools_used = Column(JSONB, nullable=True) # list of tool names
+    evidence_refs = Column(JSONB, nullable=True) # list of contract chunks/refs
+    remediation = Column(Text, nullable=True) # remediation steps from Solver RAG
     is_flagged = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -1,0 +1,20 @@
+/Users/lokeshrepaka/miniconda3/lib/python3.9/site-packages/evidently/utils/visualizations.py:15: DeprecationWarning: Please use `LinAlgError` from the `scipy.linalg` namespace, the `scipy.linalg.basic` namespace is deprecated.
+  from scipy.linalg.basic import LinAlgError
+/Users/lokeshrepaka/Desktop/Finance anomoly detection/backend/app/main.py:51: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  @app.on_event("startup")
+/Users/lokeshrepaka/miniconda3/lib/python3.9/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+        on_event is deprecated, use lifespan event handlers instead.
+
+        Read more about it in the
+        [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+        
+  return self.router.on_event(event_type)
+INFO:     Started server process [37069]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)

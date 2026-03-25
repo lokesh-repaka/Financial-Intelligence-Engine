@@ -30,9 +30,18 @@ def run_full_pipeline_task(self, tenant_id_str: str):
     from app.infrastructure.database.repositories.anomaly_repo import PostgresAnomalyRepo
     from app.infrastructure.database.repositories.agent_log_repo import PostgresAgentLogRepo
     from app.infrastructure.database.repositories.tenant_config_repo import PostgresTenantConfigRepo
-    from app.api.dependencies import get_llm_client, get_rule_engine, get_statistical_engine, get_isolation_forest, get_autoencoder, get_lstm_forecaster
+    from app.infrastructure.database.repositories.contract_repo import PostgresContractRepo
+    from app.infrastructure.database.repositories.playbook_repo import PostgresPlaybookRepo
+    from app.api.dependencies import (
+        get_llm_client, get_rule_engine, get_statistical_engine, 
+        get_isolation_forest, get_autoencoder, get_lstm_forecaster,
+        get_prophet_trend, get_kmeans_peer, get_embedding_service
+    )
     from app.agents.investigator_agent import InvestigatorAgent
+    from app.agents.fact_rag_agent import FactRAGAgent
+    from app.agents.solver_rag_agent import SolverRAGAgent
     from app.services.feature_pipeline import FeaturePipeline
+    from app.services.confidence_engine import ConfidenceEngine
     
     tenant_id = UUID(tenant_id_str)
 
@@ -61,29 +70,30 @@ def run_full_pipeline_task(self, tenant_id_str: str):
         _safe_update(10, f'Computing features for {total} txns...')
         
         async with AsyncSessionLocal() as db:
-            # We use a manual commit/transaction here to ensure setup is distinct from agents
             txn_repo = PostgresTransactionRepo(db)
             feature_repo = PostgresFeatureRepo(db)
             pipeline = FeaturePipeline(txn_repo, feature_repo)
             
-            # Start a transaction for the duration of feature engineering
             async with db.begin():
                 await pipeline.run(tenant_id, recompute_all=False, target_ids_override=target_ids)
             
             logger.info(f"Pipeline [Tenant {tenant_id}]: Feature phase complete")
             _safe_update(20, 'Features ready. Initializing tools...')
 
-        # 3. Step C: Tool Initialization
+        # 3. Step C: Shared Resources Initialization
         llm = get_llm_client()
         rule_tool = get_rule_engine()
         stat_tool = get_statistical_engine()
         ml_tool = get_isolation_forest()
         ae_tool = get_autoencoder()
         lstm_tool = await get_lstm_forecaster()
+        prophet_tool = get_prophet_trend()
+        kmeans_tool = get_kmeans_peer()
+        embed_service = get_embedding_service()
         
         # 4. Step D: Analysis Phase (Parallel Investigator Agents)
         logger.info(f"Pipeline [Tenant {tenant_id}]: Starting analysis for {total} transactions")
-        max_concurrency = 15 # Slightly lower concurrency to be safe
+        max_concurrency = 10 
         semaphore = asyncio.Semaphore(max_concurrency)
         analyzed_count = 0
         failed_count = 0
@@ -99,13 +109,25 @@ def run_full_pipeline_task(self, tenant_id_str: str):
                         a_anomaly_repo = PostgresAnomalyRepo(agent_db)
                         a_log_repo = PostgresAgentLogRepo(agent_db)
                         a_config_repo = PostgresTenantConfigRepo(agent_db)
+                        a_contract_repo = PostgresContractRepo(agent_db)
+                        a_playbook_repo = PostgresPlaybookRepo(agent_db)
+                        
+                        # Services/Agents
+                        fact_rag = FactRAGAgent(a_contract_repo, embed_service)
+                        solver_rag = SolverRAGAgent(a_playbook_repo, embed_service)
+                        conf_engine = ConfidenceEngine(agent_db)
                         
                         agent = InvestigatorAgent(
                             llm=llm, rule_tool=rule_tool, stat_tool=stat_tool,
+                            duplicate_tool=duplicate_tool,
                             ml_tool=ml_tool, ae_tool=ae_tool, lstm_tool=lstm_tool,
+                            prophet_trend=prophet_tool, kmeans_peer=kmeans_tool,
+                            fact_rag=fact_rag, solver_rag=solver_rag,
+                            confidence_engine=conf_engine,
                             txn_repo=a_txn_repo, feature_repo=a_feat_repo,
                             anomaly_repo=a_anomaly_repo, agent_log_repo=a_log_repo,
-                            config_repo=a_config_repo
+                            config_repo=a_config_repo,
+                            contract_repo=a_contract_repo
                         )
                         
                         from app.core.interfaces.agent_interface import AgentContext
@@ -120,7 +142,7 @@ def run_full_pipeline_task(self, tenant_id_str: str):
                     return False
                 else:
                     analyzed_count += 1
-                    if analyzed_count % 10 == 0 or analyzed_count == total:
+                    if analyzed_count % 5 == 0 or analyzed_count == total:
                         progress = 20 + int((analyzed_count / total * 80))
                         _safe_update(progress, f'Progress: {analyzed_count}/{total} analyzed ({failed_count} failed)')
                     return True

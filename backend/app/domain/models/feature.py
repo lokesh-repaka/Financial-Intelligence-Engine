@@ -22,6 +22,8 @@ class Feature(Base):
     txn_count_last_24h = Column(Integer, nullable=True)
     txn_count_last_7d = Column(Integer, nullable=True)
     freq_ratio = Column(Numeric(8, 4), nullable=True)
+    vendor_cluster_id = Column(Integer, nullable=True)
+    peer_distance_score = Column(Numeric(8, 4), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     transaction = relationship("Transaction")

@@ -1,0 +1,2 @@
+/Users/lokeshrepaka/Desktop/Finance anomoly detection/backend/.venv/lib/python3.12/site-packages/evidently/utils/visualizations.py:15: DeprecationWarning: Please import `LinAlgError` from the `scipy.linalg` namespace; the `scipy.linalg.basic` namespace is deprecated and will be removed in SciPy 2.0.0.
+  from scipy.linalg.basic import LinAlgError

@@ -6,6 +6,8 @@ from datetime import datetime
 from typing import Dict, Any, List, Set, Optional
 import time
 import logging
+import joblib
+import os
 
 from app.core.interfaces.repo_interface import ITransactionRepo, IFeatureRepo
 
@@ -15,9 +17,28 @@ class FeaturePipeline:
     def __init__(self, txn_repo: ITransactionRepo, feature_repo: IFeatureRepo):
         self._txn_repo = txn_repo
         self._feature_repo = feature_repo
+        self._kmeans_model = None
+        self._kmeans_scaler = None
+        self._vendor_clusters = None
+
+    def _load_kmeans_artifacts(self):
+        if self._kmeans_model is None:
+            model_path = "ml_training/artifacts/kmeans/kmeans_model.joblib"
+            scaler_path = "ml_training/artifacts/kmeans/kmeans_scaler.joblib"
+            mapping_path = "ml_training/artifacts/kmeans/vendor_clusters.joblib"
+            if all(os.path.exists(p) for p in [model_path, scaler_path, mapping_path]):
+                try:
+                    self._kmeans_model = joblib.load(model_path)
+                    self._kmeans_scaler = joblib.load(scaler_path)
+                    self._vendor_clusters = joblib.load(mapping_path)
+                except Exception as e:
+                    logger.error(f"Error loading K-Means artifacts: {e}")
+            else:
+                logger.warning("K-Means artifacts missing; peer group features will be null.")
 
     async def run(self, tenant_id: UUID, recompute_all: bool = False, target_ids_override: List[UUID] = None) -> Dict[str, Any]:
         start_time = time.time()
+        self._load_kmeans_artifacts()
 
         # 1. Identify target IDs first for incremental mode.
         target_ids: Set[UUID] = set()
@@ -104,6 +125,22 @@ class FeaturePipeline:
         user_baseline_freq_safe = user_baseline_freq.where(user_baseline_freq != 0, 1.0)
         df['freq_ratio'] = df['txn_count_last_7d'] / user_baseline_freq_safe
         df['freq_ratio'] = df['freq_ratio'].fillna(1.0)
+
+        # Peer Group Features (K-Means)
+        if self._kmeans_model:
+            df['vendor_cluster_id'] = df['vendor_id'].map(self._vendor_clusters)
+            # For each txn, calculate distance from assigned cluster centroid
+            def calc_dist(row):
+                cid = row['vendor_cluster_id']
+                if pd.isna(cid): return 0.0
+                centroid = self._kmeans_model.cluster_centers_[int(cid)]
+                cluster_avg = centroid[0]
+                return abs(row['amount'] - cluster_avg) / (cluster_avg + 1)
+            
+            df['peer_distance_score'] = df.apply(calc_dist, axis=1)
+        else:
+            df['vendor_cluster_id'] = None
+            df['peer_distance_score'] = 0.0
         
         # 5. Prepare Records for Database
         records = []
@@ -130,7 +167,9 @@ class FeaturePipeline:
                 "is_month_end": bool(row.get("is_month_end", False)),
                 "txn_count_last_24h": self._safe_int(row.get("txn_count_last_24h"), 0),
                 "txn_count_last_7d": self._safe_int(row.get("txn_count_last_7d"), 0),
-                "freq_ratio": self._safe_numeric_8_4(row.get("freq_ratio"), 1.0)
+                "freq_ratio": self._safe_numeric_8_4(row.get("freq_ratio"), 1.0),
+                "vendor_cluster_id": self._safe_int(row.get("vendor_cluster_id"), None) if row.get("vendor_cluster_id") is not None else None,
+                "peer_distance_score": self._safe_numeric_8_4(row.get("peer_distance_score"), 0.0)
             }
             records.append(record)
         
@@ -171,7 +210,3 @@ class FeaturePipeline:
             return int(value)
         except (TypeError, ValueError):
             return default
-
-
-
-

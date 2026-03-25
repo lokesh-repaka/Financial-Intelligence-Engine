@@ -19,5 +19,10 @@ class ILLMClient(ABC):
 
     @abstractmethod
     async def embed(self, text: str) -> List[float]:
-        """Return embedding vector for semantic search (pgvector)."""
+        """Return embedding vector using primary provider (e.g. OpenAI)."""
+        pass
+
+    @abstractmethod
+    async def embed_local(self, text: str) -> List[float]:
+        """Return embedding vector using local sentence-transformers."""
         pass

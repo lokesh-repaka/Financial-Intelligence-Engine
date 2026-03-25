@@ -6,6 +6,7 @@ import numpy as np
 import joblib
 import os
 import sys
+import mlflow
 from sklearn.preprocessing import StandardScaler
 from sqlalchemy import select, create_engine
 from sqlalchemy.orm import Session
@@ -20,8 +21,12 @@ from app.core.ml.constants import FEATURE_COLUMNS
 from app.core.ml.autoencoder_model import AutoencoderModel
 
 def train_autoencoder():
-    print("Starting Autoencoder training...")
+    print("Starting Autoencoder training with MLflow logging...")
     
+    # MLflow Setup
+    mlflow.set_tracking_uri("sqlite:///mlflow.db")
+    mlflow.set_experiment("Autoencoder_Anomaly_Detection")
+
     try:
         sync_url = settings.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
         engine = create_engine(sync_url)
@@ -34,7 +39,7 @@ def train_autoencoder():
                 select(Feature, Transaction.amount)
                 .join(Transaction, Feature.transaction_id == Transaction.id)
                 .outerjoin(Anomaly, Transaction.id == Anomaly.transaction_id)
-                .where(or_(Anomaly.hybrid_score < 40, Anomaly.id == None)) # Normal or unanalyzed
+                .where(or_(Anomaly.hybrid_score < 40, Anomaly.id == None)) 
             )
             results = session.execute(query).all()
             
@@ -59,52 +64,73 @@ def train_autoencoder():
             df = pd.DataFrame(data)
             X = df[FEATURE_COLUMNS].fillna(0).values
             
-            # 1. Scale
-            scaler = StandardScaler()
-            X_scaled = scaler.fit_transform(X)
-            
-            # 2. Convert to Tensors
-            X_tensor = torch.FloatTensor(X_scaled)
-            
-            # 3. Model & Optimizer
-            model = AutoencoderModel(input_dim=len(FEATURE_COLUMNS))
-            criterion = nn.MSELoss()
-            optimizer = optim.Adam(model.parameters(), lr=0.001)
-            
-            # 4. Train
-            epochs = 50
-            batch_size = 32
-            model.train()
-            for epoch in range(epochs):
-                permutation = torch.randperm(X_tensor.size()[0])
-                for i in range(0, X_tensor.size()[0], batch_size):
-                    optimizer.zero_grad()
-                    indices = permutation[i:i+batch_size]
-                    batch_x = X_tensor[indices]
-                    
-                    outputs = model(batch_x)
-                    loss = criterion(outputs, batch_x)
-                    loss.backward()
-                    optimizer.step()
+            with mlflow.start_run():
+                # 1. Scale
+                scaler = StandardScaler()
+                X_scaled = scaler.fit_transform(X)
                 
-                if (epoch + 1) % 10 == 0:
-                    print(f"Epoch [{epoch+1}/{epochs}], Loss: {loss.item():.4f}")
+                # 2. Convert to Tensors
+                X_tensor = torch.FloatTensor(X_scaled)
+                
+                # 3. Model & Optimizer
+                lr = 0.001
+                epochs = 50
+                batch_size = 32
+                model = AutoencoderModel(input_dim=len(FEATURE_COLUMNS))
+                criterion = nn.MSELoss()
+                optimizer = optim.Adam(model.parameters(), lr=lr)
+                
+                mlflow.log_param("learning_rate", lr)
+                mlflow.log_param("epochs", epochs)
+                mlflow.log_param("batch_size", batch_size)
+                mlflow.log_param("sample_size", len(X))
 
-            # 5. Compute Reconstruction Threshold (95th percentile)
-            model.eval()
-            with torch.no_grad():
-                preds = model(X_tensor)
-                mse = torch.mean((X_tensor - preds)**2, dim=1).numpy()
-                threshold = np.percentile(mse, 95)
-                print(f"Reconstruction threshold set to: {threshold:.4f}")
+                # 4. Train
+                model.train()
+                for epoch in range(epochs):
+                    permutation = torch.randperm(X_tensor.size()[0])
+                    epoch_loss = 0
+                    for i in range(0, X_tensor.size()[0], batch_size):
+                        optimizer.zero_grad()
+                        indices = permutation[i:i+batch_size]
+                        batch_x = X_tensor[indices]
+                        
+                        outputs = model(batch_x)
+                        loss = criterion(outputs, batch_x)
+                        loss.backward()
+                        optimizer.step()
+                        epoch_loss += loss.item()
+                    
+                    avg_epoch_loss = epoch_loss / (len(X_tensor) / batch_size)
+                    mlflow.log_metric("mse_loss", avg_epoch_loss, step=epoch)
+                    
+                    if (epoch + 1) % 10 == 0:
+                        print(f"Epoch [{epoch+1}/{epochs}], Loss: {avg_epoch_loss:.4f}")
 
-            # 6. Save Assets
-            os.makedirs("ml_training/artifacts", exist_ok=True)
-            torch.save(model.state_dict(), "ml_training/artifacts/autoencoder.pt")
-            joblib.dump(scaler, "ml_training/artifacts/scaler.joblib")
-            joblib.dump({"reconstruction_threshold": threshold}, "ml_training/artifacts/threshold.joblib")
-            
-            print("Autoencoder training complete.")
+                # 5. Compute Reconstruction Threshold (95th percentile)
+                model.eval()
+                with torch.no_grad():
+                    preds = model(X_tensor)
+                    mse = torch.mean((X_tensor - preds)**2, dim=1).numpy()
+                    threshold = float(np.percentile(mse, 95))
+                    print(f"Reconstruction threshold set to: {threshold:.4f}")
+                    mlflow.log_metric("reconstruction_threshold", threshold)
+
+                # 6. Save Assets
+                os.makedirs("ml_training/artifacts", exist_ok=True)
+                model_path = "ml_training/artifacts/autoencoder.pt"
+                scaler_path = "ml_training/artifacts/scaler.joblib"
+                threshold_path = "ml_training/artifacts/threshold.joblib"
+                
+                torch.save(model.state_dict(), model_path)
+                joblib.dump(scaler, scaler_path)
+                joblib.dump({"reconstruction_threshold": threshold}, threshold_path)
+                
+                mlflow.log_artifact(model_path)
+                mlflow.log_artifact(scaler_path)
+                mlflow.log_artifact(threshold_path)
+                
+                print("Autoencoder training complete and logged to MLflow.")
 
     except Exception as e:
         print(f"Training failed: {str(e)}")

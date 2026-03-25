@@ -45,6 +45,8 @@ export default function AnomalyDetailPage() {
     { label: 'Deviation Ratio', value: features.deviation_ratio !== undefined ? `${features.deviation_ratio.toFixed(1)}x` : 'Insufficient data' },
     { label: 'Rolling Avg (30d)', value: features.rolling_avg_30d !== undefined ? `$${features.rolling_avg_30d.toFixed(2)}` : 'Insufficient data' },
     { label: 'Txns (Last 24h)', value: features.txn_count_last_24h ?? 'N/A' },
+    { label: 'Peer Group ID', value: features.vendor_cluster_id ?? 'Not Assigned' },
+    { label: 'Peer Deviation', value: features.peer_distance_score !== undefined ? features.peer_distance_score.toFixed(2) : 'N/A' },
   ];
 
   return (
@@ -76,18 +78,21 @@ export default function AnomalyDetailPage() {
       </div>
 
       <NarrativeCard 
+        anomalyId={anomaly.id}
         narrative={agent_narrative}
         riskLevel={anomaly.risk_level}
         confidence={anomaly.confidence}
+        confidenceBreakdown={anomaly.confidence_breakdown}
         toolsUsed={tools_used}
         ruleScore={anomaly.rule_score}
         statScore={anomaly.stat_score}
         mlScore={anomaly.ml_score}
         hybridScore={anomaly.hybrid_score}
+        evidenceRefs={anomaly.evidence_refs}
+        remediation={anomaly.remediation}
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Transaction Context */}
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-gray-400">
             <ShieldAlert size={16} />
@@ -109,7 +114,6 @@ export default function AnomalyDetailPage() {
           </div>
         </div>
 
-        {/* Computed Features */}
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-gray-400">
             <History size={16} />

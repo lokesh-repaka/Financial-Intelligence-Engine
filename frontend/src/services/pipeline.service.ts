@@ -12,6 +12,7 @@ export async function getJobStatus(jobId: string): Promise<{
   status: string; 
   progress: number; 
   message?: string;
+  error?: string;
   result?: any;
 }> {
   const response = await apiGet<any>(`/pipeline/status/${jobId}`);
