@@ -3,11 +3,15 @@ from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 from uuid import UUID
 from datetime import datetime
-from app.api.dependencies import get_sql_copilot_agent, get_current_tenant
+from app.api.dependencies import (
+    get_sql_copilot_agent, 
+    get_active_tenant_id, 
+    require_any_auth
+)
 from app.core.interfaces.agent_interface import AgentContext
 from app.domain.schemas.common import APIResponse, ResponseMeta
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_any_auth)])
 
 class ChatMessage(BaseModel):
     role: str # "user" | "assistant"
@@ -28,7 +32,7 @@ async def chat_with_copilot(
     body: ChatRequest,
     request: Request,
     agent = Depends(get_sql_copilot_agent),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     context = AgentContext(
         tenant_id=tenant_id,
@@ -44,7 +48,7 @@ async def chat_with_copilot(
         return APIResponse(
             success=False,
             error={"code": "COPILOT_ERROR", "message": result.error},
-            meta=ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+            meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
         )
 
     # Use .get() with fallback 'or' to handle None values
@@ -59,5 +63,5 @@ async def chat_with_copilot(
     return APIResponse(
         success=True,
         data=data,
-        meta=ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )

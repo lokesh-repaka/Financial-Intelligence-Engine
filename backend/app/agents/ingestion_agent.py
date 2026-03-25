@@ -17,14 +17,43 @@ from app.core.exceptions import ValidationError, ProcessingError
 
 logger = logging.getLogger(__name__)
 
+from app.services.data_validation_service import DataValidationService
+
+import hashlib
+
 class IngestionAgent(BaseAgent):
-    def __init__(self, llm: ILLMClient, txn_repo: ITransactionRepo):
+    _mapping_cache: Dict[str, MappingResult] = {}
+
+    def __init__(self, llm: ILLMClient, txn_repo: ITransactionRepo, validation_service: DataValidationService):
         self._llm = llm
         self._txn_repo = txn_repo
+        self._validation_service = validation_service
         self._standard_columns = [
             "transaction_id", "amount", "date", "user_id", 
             "account_id", "vendor_id", "transaction_type"
         ]
+
+    def _get_cache_key(self, columns: List[str]) -> str:
+        # Sort columns so order doesn't matter
+        return hashlib.md5("|".join(sorted(columns)).encode()).hexdigest()
+
+    async def map_columns_fast(self, df: pd.DataFrame) -> MappingResult:
+        """
+        Fast LLM mapping - only sends column names + 3 rows.
+        Uses caching for instant repeat results.
+        """
+        columns = df.columns.tolist()
+        cache_key = self._get_cache_key(columns)
+        
+        if cache_key in self._mapping_cache:
+            logger.info("Using cached column mapping")
+            return self._mapping_cache[cache_key]
+
+        sample_rows = df.head(3).fillna("").to_dict(orient="records")
+        
+        result = await self._map_columns(columns, sample_rows)
+        self._mapping_cache[cache_key] = result
+        return result
 
     @property
     def name(self) -> str:
@@ -51,6 +80,36 @@ class IngestionAgent(BaseAgent):
             yield {"step_type": "thought", "content": "Validating data types and formats..."}
             validation_errors = self._validate_mapping(mapping_result.mapping, df)
             
+            # --- DATA INTEGRITY CHECK (F22) ---
+            # Run Great Expectations validation on the raw (but mapped) dataframe
+            # We transform a small sample to see if it matches expectations
+            yield {"step_type": "thought", "content": "Running deep data integrity checks (Great Expectations)..."}
+            
+            # Create a temporary DF with standardized column names for GE
+            ge_df_list = []
+            for _, row in df.head(100).iterrows():
+                std_row = {}
+                for csv_col, std_col in mapping_result.mapping.items():
+                    if std_col == "amount":
+                        try: std_row[std_col] = float(row[csv_col])
+                        except: std_row[std_col] = 0.0
+                    else:
+                        std_row[std_col] = row[csv_col]
+                ge_df_list.append(std_row)
+            
+            if ge_df_list:
+                ge_df = pd.DataFrame(ge_df_list)
+                # Ensure all FEATURE_COLUMNS exist for validation, even if empty
+                from app.core.ml.constants import FEATURE_COLUMNS
+                for col in FEATURE_COLUMNS:
+                    if col not in ge_df.columns:
+                        ge_df[col] = 0.0 # Placeholder
+                
+                val_res = self._validation_service.validate_inference_data(ge_df)
+                if not val_res.passed:
+                    yield {"step_type": "thought", "content": f"Data health warning: {len(val_res.failures)} issues detected."}
+                    validation_errors.extend([f"Health Check: {f}" for f in val_res.failures])
+
             yield {"step_type": "thought", "content": "Transforming data into standardized format..."}
             records, unmapped = self._transform_dataframe(df, mapping_result.mapping, context.tenant_id)
             

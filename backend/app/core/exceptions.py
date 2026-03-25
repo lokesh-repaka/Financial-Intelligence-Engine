@@ -20,3 +20,7 @@ class NotFoundError(BaseAppException):
 class ProcessingError(BaseAppException):
     """Raised during general processing failures."""
     pass
+
+class AuthError(BaseAppException):
+    """Raised when authentication fails."""
+    pass

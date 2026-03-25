@@ -13,7 +13,7 @@ const api = axios.create({
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('auth_token') || 'test-bypass-token';
+      const token = localStorage.getItem('access_token');
       if (token && config.headers) {
         config.headers.Authorization = `Bearer ${token}`;
       }
@@ -30,19 +30,44 @@ api.interceptors.response.use(
   (response: AxiosResponse<APIResponse<any>>) => {
     return response;
   },
-  (error: AxiosError<APIResponse<any>>) => {
-    // Handle 401 Unauthorized - DISABLED FOR TESTING
-    if (error.response?.status === 401) {
-      console.warn("401 Unauthorized detected, but redirection is disabled for testing.");
-      /*
+  async (error: AxiosError<APIResponse<any>>) => {
+    const originalRequest = error.config as any;
+
+    // Handle 401 Unauthorized - Token Refresh Logic
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+      
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('auth_token');
-        localStorage.removeItem('tenant_id');
-        if (!window.location.pathname.includes('/auth/login')) {
-          window.location.href = '/auth/login';
+        const refreshToken = localStorage.getItem('refresh_token');
+        if (refreshToken) {
+          try {
+            // Attempt to refresh token
+            const refreshRes = await axios.post<APIResponse<{access_token: string}>>(
+              `${api.defaults.baseURL}/auth/refresh`,
+              { refresh_token: refreshToken }
+            );
+            
+            if (refreshRes.data.success && refreshRes.data.data) {
+              const newToken = refreshRes.data.data.access_token;
+              localStorage.setItem('access_token', newToken);
+              
+              // Retry original request with new token
+              if (originalRequest.headers) {
+                originalRequest.headers.Authorization = `Bearer ${newToken}`;
+              }
+              return axios(originalRequest);
+            }
+          } catch (refreshErr) {
+            // Refresh failed - force logout
+            localStorage.removeItem('access_token');
+            localStorage.removeItem('refresh_token');
+            localStorage.removeItem('user_role');
+            if (!window.location.pathname.includes('/login')) {
+              window.location.href = '/login';
+            }
+          }
         }
       }
-      */
     }
 
     // Extract formatted error from backend if available
@@ -66,6 +91,9 @@ export const apiPost = <T>(url: string, data?: any): Promise<APIResponse<T>> =>
 
 export const apiPut = <T>(url: string, data?: any): Promise<APIResponse<T>> =>
   api.put<APIResponse<T>>(url, data).then(res => res.data);
+
+export const apiPatch = <T>(url: string, data?: any): Promise<APIResponse<T>> =>
+  api.patch<APIResponse<T>>(url, data).then(res => res.data);
 
 export const apiPostForm = <T>(url: string, formData: FormData): Promise<APIResponse<T>> =>
   api.post<APIResponse<T>>(url, formData, {

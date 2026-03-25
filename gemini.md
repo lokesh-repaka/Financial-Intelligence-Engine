@@ -263,3 +263,22 @@ follow below order of implementation
 19. F5b  →  ✅ Autoencoder (retrain pipeline with deep learning)
 20. F5c  →  ✅ LSTM Time-Series (most complex ML model, build last)
 21. F16  →  ✅ Export PDF/CSV (build last, depends on reports being stable)
+22. F28  →  ✅ Admin Console (System Config, Model Governance, Data Health)
+
+Phase 1: Visibility & Control (The Foundation)
+   1. F20 — ✅ Experiment Tracking (MLflow): Log every run so you can see if "Anomaly %" is improving.
+   2. F21 — ✅ Model Registry: Load models by alias (e.g., Production) instead of file paths to enable safe rollbacks.
+
+  Phase 2: The Data Flywheel (Auditor Feedback)
+   3. F22 — ✅ Data Validation (Great Expectations): Catch bad data before it breaks a training run.
+   4. F26 — Continuous Learning Loop: Add the "Thumbs Up/Down" buttons to the frontend. You need these labels to make retraining
+      valuable.
+
+  Phase 3: Automation & Scaling (MLOps)
+   5. F23/F27 — Automated Triggers: Set up the Sunday cron job and the 10,000-transaction trigger via Celery.
+   6. F25 — Data Versioning (DVC): Snapshot the exact data used for each version so you can reproduce old results.
+   7. F24 — Model Monitoring (Evidently): Detect drift to know when the automated system needs human intervention.
+
+  Why this order? You shouldn't automate retraining (Phase 3) until you have a way to track the models (Phase 1) and a source of
+  human-corrected labels (Phase 2).
+                                                

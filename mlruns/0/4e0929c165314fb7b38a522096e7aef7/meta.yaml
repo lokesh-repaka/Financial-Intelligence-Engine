@@ -1,0 +1,14 @@
+artifact_uri: file:///Users/lokeshrepaka/Desktop/Finance%20anomoly%20detection/mlruns/0/4e0929c165314fb7b38a522096e7aef7/artifacts
+end_time: 1774103677742
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: 4e0929c165314fb7b38a522096e7aef7
+run_name: clumsy-gnat-157
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1774103676891
+status: 3
+tags: []
+user_id: lokeshrepaka

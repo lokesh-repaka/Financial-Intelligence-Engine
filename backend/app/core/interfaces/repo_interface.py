@@ -7,6 +7,20 @@ from app.domain.models.feature import Feature
 from app.domain.models.agent_log import AgentLog
 from app.domain.models.report import Report
 from app.domain.models.tenant import Tenant
+from app.domain.models.admin import Admin
+
+class IAdminRepo(ABC):
+    @abstractmethod
+    async def get_by_username(self, username: str) -> Optional[Admin]:
+        pass
+
+    @abstractmethod
+    async def get_by_id(self, id: UUID) -> Optional[Admin]:
+        pass
+
+    @abstractmethod
+    async def update_last_login(self, id: UUID) -> None:
+        pass
 
 class ITransactionRepo(ABC):
     @abstractmethod
@@ -27,6 +41,10 @@ class ITransactionRepo(ABC):
 
     @abstractmethod
     async def get_unanalyzed_ids(self, tenant_id: UUID) -> List[UUID]:
+        pass
+
+    @abstractmethod
+    async def count_since(self, tenant_id: UUID, since_date: Any) -> int:
         pass
 
 class IAnomalyRepo(ABC):
@@ -59,6 +77,10 @@ class IFeatureRepo(ABC):
     async def get_by_transaction_id(self, txn_id: UUID) -> Optional[Feature]:
         pass
 
+    @abstractmethod
+    async def count_by_tenant(self, tenant_id: UUID) -> int:
+        pass
+
 class IAgentLogRepo(ABC):
     @abstractmethod
     async def append_log(self, log_data: Dict[str, Any]) -> AgentLog:
@@ -74,7 +96,7 @@ class IAgentLogRepo(ABC):
 
 class ITenantRepo(ABC):
     @abstractmethod
-    async def get_by_api_key(self, api_key: str) -> Optional[Tenant]:
+    async def get_by_api_key_hash(self, api_key_hash: str) -> Optional[Tenant]:
         pass
     
     @abstractmethod
@@ -82,7 +104,19 @@ class ITenantRepo(ABC):
         pass
 
     @abstractmethod
+    async def list_all(self) -> List[Tenant]:
+        pass
+
+    @abstractmethod
     async def create(self, tenant_data: Dict[str, Any]) -> Tenant:
+        pass
+
+    @abstractmethod
+    async def update(self, id: UUID, tenant_data: Dict[str, Any]) -> Optional[Tenant]:
+        pass
+
+    @abstractmethod
+    async def update_last_active(self, id: UUID) -> None:
         pass
 
 class ITenantConfigRepo(ABC):

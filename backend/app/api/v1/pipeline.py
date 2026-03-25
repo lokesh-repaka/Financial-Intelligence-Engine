@@ -1,27 +1,109 @@
-from fastapi import APIRouter, Depends, Request, BackgroundTasks, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Request, BackgroundTasks, WebSocket, WebSocketDisconnect, Query
 import pandas as pd
 import io
 import logging
-from app.api.dependencies import get_feature_pipeline, get_current_tenant, get_investigator_agent, get_transaction_repo, get_agent_log_repo
+from app.api.dependencies import (
+    get_feature_pipeline, 
+    get_active_tenant_id, 
+    get_investigator_agent, 
+    get_transaction_repo, 
+    get_agent_log_repo,
+    get_model_readiness_service,
+    get_feature_repo,
+    require_any_auth
+)
 from app.core.interfaces.agent_interface import AgentContext
 from app.domain.schemas.feature import FeatureRequest
 from app.domain.schemas.common import APIResponse, ResponseMeta
 from datetime import datetime
 from uuid import UUID
 from app.domain.schemas.analysis import AnalysisRequest, AnalysisResponse
+from app.services.model_readiness_service import ModelReadinessService, ModelPaths
 import asyncio
 from celery.result import AsyncResult
 from app.worker import run_full_pipeline_task
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_any_auth)])
 logger = logging.getLogger(__name__)
+
+@router.get("/model-readiness", response_model=APIResponse[dict])
+async def get_model_readiness(
+    request: Request,
+    tenant_id: UUID = Depends(get_active_tenant_id),
+    feature_repo = Depends(get_feature_repo),
+    txn_repo = Depends(get_transaction_repo)
+):
+    """
+    Checks the current readiness of all 3 ML models for the tenant.
+    Does NOT trigger training.
+    """
+    # We use a lightweight check here (just check files exist and loadable)
+    from ml_training.constants import (
+        ISOLATION_FOREST_FILENAME, ISOLATION_FOREST_SCALER,
+        AUTOENCODER_FILENAME, AUTOENCODER_SCALER, AUTOENCODER_THRESHOLD,
+        LSTM_FILENAME, LSTM_SCALER, LSTM_METADATA,
+        get_model_file_path, get_foundation_file_path
+    )
+    from ml_training.model_validator import (
+        validate_isolation_forest, validate_autoencoder, validate_lstm
+    )
+    
+    tid = str(tenant_id)
+    
+    def check_model(key):
+        if key == "if":
+            p = get_model_file_path(tid, ISOLATION_FOREST_FILENAME)
+            s = get_model_file_path(tid, ISOLATION_FOREST_SCALER)
+            res = validate_isolation_forest(p, s)
+            if res.is_valid: return "tenant"
+            
+            p_f = get_foundation_file_path(ISOLATION_FOREST_FILENAME)
+            s_f = get_foundation_file_path(ISOLATION_FOREST_SCALER)
+            if validate_isolation_forest(p_f, s_f).is_valid: return "foundation"
+            return "unavailable"
+            
+        if key == "ae":
+            p = get_model_file_path(tid, AUTOENCODER_FILENAME)
+            s = get_model_file_path(tid, AUTOENCODER_SCALER)
+            t = get_model_file_path(tid, AUTOENCODER_THRESHOLD)
+            if validate_autoencoder(p, s, t).is_valid: return "tenant"
+            
+            p_f = get_foundation_file_path(AUTOENCODER_FILENAME)
+            s_f = get_foundation_file_path(AUTOENCODER_SCALER)
+            t_f = get_foundation_file_path(AUTOENCODER_THRESHOLD)
+            if validate_autoencoder(p_f, s_f, t_f).is_valid: return "foundation"
+            return "unavailable"
+            
+        if key == "lstm":
+            p = get_model_file_path(tid, LSTM_FILENAME)
+            s = get_model_file_path(tid, LSTM_SCALER)
+            m = get_model_file_path(tid, LSTM_METADATA)
+            if validate_lstm(p, s, m).is_valid: return "tenant"
+            
+            p_f = get_foundation_file_path(LSTM_FILENAME)
+            s_f = get_foundation_file_path(LSTM_SCALER)
+            m_f = get_foundation_file_path(LSTM_METADATA)
+            if validate_lstm(p_f, s_f, m_f).is_valid: return "foundation"
+            return "unavailable"
+
+    status = {
+        "isolation_forest": check_model("if"),
+        "autoencoder": check_model("ae"),
+        "lstm": check_model("lstm")
+    }
+    
+    return APIResponse(
+        success=True,
+        data=status,
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
+    )
 
 @router.websocket("/ws/{tenant_id}")
 async def pipeline_websocket(
     websocket: WebSocket, 
     tenant_id: UUID,
     agent = Depends(get_investigator_agent),
-    txn_repo = Depends(get_transaction_repo)
+    txn_repo = Depends(get_transaction_repo),
 ):
     await websocket.accept()
     
@@ -33,15 +115,13 @@ async def pipeline_websocket(
             if action == "analyze":
                 txn_ids = data.get("transaction_ids", [])
                 
-                # If no IDs provided, find unanalyzed ones
                 if not txn_ids:
                     unanalyzed = await txn_repo.get_unanalyzed_ids(tenant_id)
-                    # For live demo, limit to 5 to avoid overwhelming the socket
                     txn_ids = [str(tid) for tid in unanalyzed[:5]]
                 
                 if not txn_ids:
                     await websocket.send_json({"type": "info", "content": "Initializing monitoring for background process..."})
-                    continue # Wait for logs instead of sending 'complete'
+                    continue
                 
                 for tid_str in txn_ids:
                     tid = UUID(tid_str)
@@ -77,14 +157,14 @@ async def compute_features(
     request: Request,
     background_tasks: BackgroundTasks,
     pipeline = Depends(get_feature_pipeline),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
-    if body.tenant_id != tenant_id:
-        body.tenant_id = tenant_id
+    # If admin provides a tenant_id in body, use it, otherwise use query/token derived one
+    target_id = body.tenant_id or tenant_id
 
-    background_tasks.add_task(pipeline.run, body.tenant_id, body.recompute_all)
+    background_tasks.add_task(pipeline.run, target_id, body.recompute_all)
     
-    meta = ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+    meta = ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     return APIResponse(
         success=True,
         data={"message": "Feature computation started in background"},
@@ -97,7 +177,7 @@ async def analyze_transactions(
     request: Request,
     agent = Depends(get_investigator_agent),
     txn_repo = Depends(get_transaction_repo),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     target_ids = body.transaction_ids
     if target_ids is None:
@@ -131,7 +211,7 @@ async def analyze_transactions(
             else:
                 results["errors"] += 1
                 
-    meta = ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+    meta = ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     return APIResponse(
         success=True,
         data=AnalysisResponse(**results),
@@ -141,10 +221,10 @@ async def analyze_transactions(
 @router.post("/run", response_model=APIResponse[dict])
 async def trigger_full_pipeline(
     request: Request,
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     task = run_full_pipeline_task.delay(str(tenant_id))
-    meta = ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+    meta = ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     return APIResponse(
         success=True,
         data={"job_id": task.id, "status": "pending"},
@@ -155,7 +235,7 @@ async def trigger_full_pipeline(
 async def get_job_status(
     job_id: str,
     request: Request,
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     task_result = AsyncResult(job_id)
     result = {
@@ -175,11 +255,14 @@ async def get_job_status(
     elif task_result.status == 'SUCCESS':
         result["progress"] = 100
         result["result"] = task_result.result
-        if isinstance(task_result.result, dict) and "failed" in task_result.result:
-            result["message"] = f"Completed with {task_result.result.get('failed', 0)} failed transactions."
+        if isinstance(task_result.result, dict):
+            if "failed" in task_result.result:
+                result["message"] = f"Completed with {task_result.result.get('failed', 0)} failed transactions."
+            if "models" in task_result.result:
+                result["models"] = task_result.result["models"]
     elif task_result.status == 'FAILURE':
         result["error"] = str(task_result.result)
         result["message"] = "Analysis job failed."
         
-    meta = ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+    meta = ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     return APIResponse(success=True, data=result, meta=meta)

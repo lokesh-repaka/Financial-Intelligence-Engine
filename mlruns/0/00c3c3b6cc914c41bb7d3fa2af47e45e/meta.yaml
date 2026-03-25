@@ -1,0 +1,14 @@
+artifact_uri: file:///Users/lokeshrepaka/Desktop/Finance%20anomoly%20detection/mlruns/0/00c3c3b6cc914c41bb7d3fa2af47e45e/artifacts
+end_time: 1774103719941
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: 00c3c3b6cc914c41bb7d3fa2af47e45e
+run_name: clean-horse-415
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1774103719083
+status: 3
+tags: []
+user_id: lokeshrepaka

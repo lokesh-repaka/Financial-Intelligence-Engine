@@ -6,13 +6,17 @@ from typing import Optional
 import io
 import logging
 
-from app.api.dependencies import get_report_service, get_current_tenant
+from app.api.dependencies import (
+    get_report_service, 
+    get_active_tenant_id, 
+    require_any_auth
+)
 from app.services.report_service import ReportService
 from app.domain.schemas.reports import DailyReport, WeeklyReport, ImpactReport
 from app.domain.schemas.common import APIResponse, ResponseMeta
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_any_auth)])
 
 @router.get("/export/pdf")
 async def export_report_pdf(
@@ -20,7 +24,7 @@ async def export_report_pdf(
     type: str = Query(..., enum=["daily", "weekly"]),
     date: date = Query(...),
     service: ReportService = Depends(get_report_service),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     """
     Export a report to a PDF file.
@@ -49,13 +53,13 @@ async def get_daily_report(
     request: Request,
     report_date: date = Query(...),
     service: ReportService = Depends(get_report_service),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     data = await service.get_daily_report(tenant_id, report_date)
     return APIResponse(
         success=True,
         data=data,
-        meta=ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )
 
 @router.get("/weekly", response_model=APIResponse[WeeklyReport])
@@ -63,11 +67,11 @@ async def get_weekly_report(
     request: Request,
     week_start: date = Query(...),
     service: ReportService = Depends(get_report_service),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     data = await service.get_weekly_report(tenant_id, week_start)
     return APIResponse(
         success=True,
         data=data,
-        meta=ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )

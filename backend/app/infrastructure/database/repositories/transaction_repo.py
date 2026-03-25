@@ -28,6 +28,7 @@ class PostgresTransactionRepo(ITransactionRepo):
             result = await self.session.execute(stmt)
             total_inserted += result.rowcount
             
+        await self.session.flush()
         return total_inserted
 
     async def get_by_id(self, id: UUID) -> Optional[Transaction]:
@@ -68,3 +69,12 @@ class PostgresTransactionRepo(ITransactionRepo):
         )
         result = await self.session.execute(query)
         return list(result.scalars().all())
+
+    async def count_since(self, tenant_id: UUID, since_date: Any) -> int:
+        query = (
+            select(func.count(Transaction.id))
+            .where(Transaction.tenant_id == tenant_id)
+            .where(Transaction.created_at >= since_date)
+        )
+        result = await self.session.execute(query)
+        return result.scalar() or 0

@@ -1,12 +1,16 @@
 from fastapi import APIRouter, Depends, Request
 from uuid import UUID
-from app.api.dependencies import get_tenant_config_repo, get_current_tenant
+from app.api.dependencies import (
+    get_tenant_config_repo, 
+    get_active_tenant_id, 
+    require_admin
+)
 from app.core.interfaces.repo_interface import ITenantConfigRepo
 from app.domain.schemas.config import TenantConfigResponse, TenantConfigUpdate, RiskWeights, RiskLevels
 from app.domain.schemas.common import APIResponse, ResponseMeta
 from datetime import datetime
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_admin)])
 
 def map_db_to_schema(db_data: dict) -> TenantConfigResponse:
     if not db_data:
@@ -34,7 +38,7 @@ def map_db_to_schema(db_data: dict) -> TenantConfigResponse:
 async def get_thresholds(
     request: Request,
     repo: ITenantConfigRepo = Depends(get_tenant_config_repo),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     data = await repo.get_by_tenant(tenant_id)
     schema_data = map_db_to_schema(data)
@@ -42,7 +46,7 @@ async def get_thresholds(
     return APIResponse(
         success=True,
         data=schema_data,
-        meta=ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )
 
 @router.put("/thresholds", response_model=APIResponse[TenantConfigResponse])
@@ -50,7 +54,7 @@ async def update_thresholds(
     body: TenantConfigUpdate,
     request: Request,
     repo: ITenantConfigRepo = Depends(get_tenant_config_repo),
-    tenant_id: UUID = Depends(get_current_tenant)
+    tenant_id: UUID = Depends(get_active_tenant_id)
 ):
     existing = await repo.get_by_tenant(tenant_id)
     if not existing:
@@ -78,5 +82,5 @@ async def update_thresholds(
     return APIResponse(
         success=True,
         data=map_db_to_schema(updated),
-        meta=ResponseMeta(timestamp=datetime.now(), request_id=request.state.request_id)
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )

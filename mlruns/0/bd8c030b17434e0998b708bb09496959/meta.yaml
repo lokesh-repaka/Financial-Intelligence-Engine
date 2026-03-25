@@ -1,0 +1,14 @@
+artifact_uri: file:///Users/lokeshrepaka/Desktop/Finance%20anomoly%20detection/mlruns/0/bd8c030b17434e0998b708bb09496959/artifacts
+end_time: 1774103697820
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: bd8c030b17434e0998b708bb09496959
+run_name: rumbling-newt-812
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1774103697114
+status: 3
+tags: []
+user_id: lokeshrepaka

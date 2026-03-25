@@ -9,6 +9,7 @@ from app.infrastructure.database.repositories.agent_log_repo import PostgresAgen
 from app.infrastructure.database.repositories.tenant_config_repo import PostgresTenantConfigRepo
 from app.agents.investigator_agent import InvestigatorAgent
 from app.core.interfaces.agent_interface import AgentContext
+from app.services.data_validation_service import DataValidationService
 
 async def investigate_all(tenant_id_str: str):
     tenant_id = UUID(tenant_id_str)
@@ -32,6 +33,7 @@ async def investigate_all(tenant_id_str: str):
         # 2. Process in batches
         batch_size = 20
         lstm_tool = await get_lstm_forecaster()
+        validation_service = DataValidationService(project_root="backend")
         
         agent = InvestigatorAgent(
             llm=get_llm_client(),
@@ -44,7 +46,8 @@ async def investigate_all(tenant_id_str: str):
             feature_repo=feature_repo,
             anomaly_repo=anomaly_repo,
             agent_log_repo=log_repo,
-            config_repo=config_repo
+            config_repo=config_repo,
+            validation_service=validation_service
         )
         
         for i in range(0, len(txn_ids), batch_size):

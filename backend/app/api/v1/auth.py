@@ -1,53 +1,71 @@
-from datetime import timedelta, datetime
-from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, status, Request
-from pydantic import BaseModel
-from app.core.security import create_access_token
-from app.api.dependencies import get_tenant_repo
-from app.core.interfaces.repo_interface import ITenantRepo
-from app.config import settings
+from fastapi import APIRouter, Depends, Request
+from datetime import datetime
+from app.core.auth_service import AuthService
+from app.api.dependencies import get_auth_service, require_any_auth
+from app.domain.schemas.auth import (
+    AdminLoginRequest, 
+    TenantLoginRequest, 
+    RefreshTokenRequest, 
+    AccessTokenResponse, 
+    MeResponse,
+    TokenPair
+)
 from app.domain.schemas.common import APIResponse, ResponseMeta
 
 router = APIRouter()
 
-class TokenRequest(BaseModel):
-    api_key: str
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    tenant_id: UUID
-
-@router.post("/token", response_model=APIResponse[TokenResponse])
-async def login_for_access_token(
+@router.post("/admin/login", response_model=APIResponse[TokenPair])
+async def admin_login(
+    body: AdminLoginRequest, 
     request: Request,
-    token_request: TokenRequest,
-    tenant_repo: ITenantRepo = Depends(get_tenant_repo)
+    auth_service: AuthService = Depends(get_auth_service)
 ):
-    tenant = await tenant_repo.get_by_api_key(token_request.api_key)
-    if not tenant or not tenant.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid API Key",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    
-    access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = create_access_token(
-        subject=tenant.id, expires_delta=access_token_expires
+    tokens = await auth_service.login_admin(body.username, body.password)
+    return APIResponse(
+        success=True,
+        data=tokens,
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )
-    
-    data = TokenResponse(
-        access_token=access_token,
-        token_type="bearer",
-        tenant_id=tenant.id
+
+@router.post("/tenant/login", response_model=APIResponse[TokenPair])
+async def tenant_login(
+    body: TenantLoginRequest, 
+    request: Request,
+    auth_service: AuthService = Depends(get_auth_service)
+):
+    tokens = await auth_service.login_tenant(body.api_key)
+    return APIResponse(
+        success=True,
+        data=tokens,
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )
-    
+
+@router.post("/refresh", response_model=APIResponse[AccessTokenResponse])
+async def refresh_token(
+    body: RefreshTokenRequest, 
+    request: Request,
+    auth_service: AuthService = Depends(get_auth_service)
+):
+    new_access = await auth_service.refresh_access_token(body.refresh_token)
+    return APIResponse(
+        success=True,
+        data=AccessTokenResponse(access_token=new_access),
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
+    )
+
+@router.get("/me", response_model=APIResponse[MeResponse])
+async def get_me(
+    request: Request,
+    current_user: dict = Depends(require_any_auth)
+):
+    data = MeResponse(
+        role=current_user["role"],
+        id=current_user["sub"],
+        display_name=current_user.get("display_name"),
+        username=current_user.get("username")
+    )
     return APIResponse(
         success=True,
         data=data,
-        meta=ResponseMeta(
-            timestamp=datetime.now(),
-            request_id=request.state.request_id
-        )
+        meta=ResponseMeta(timestamp=datetime.utcnow(), request_id=request.state.request_id)
     )

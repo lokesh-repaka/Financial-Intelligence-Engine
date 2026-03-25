@@ -9,6 +9,7 @@ from app.infrastructure.database.repositories.agent_log_repo import PostgresAgen
 from app.infrastructure.database.repositories.tenant_config_repo import PostgresTenantConfigRepo
 from app.agents.investigator_agent import InvestigatorAgent
 from app.core.interfaces.agent_interface import AgentContext
+from app.services.data_validation_service import DataValidationService
 
 async def test_investigation(txn_id_str: str, tenant_id_str: str):
     txn_id = UUID(txn_id_str)
@@ -22,6 +23,7 @@ async def test_investigation(txn_id_str: str, tenant_id_str: str):
         config_repo = PostgresTenantConfigRepo(db)
         
         lstm_tool = await get_lstm_forecaster()
+        validation_service = DataValidationService(project_root="backend")
         
         agent = InvestigatorAgent(
             llm=get_llm_client(),
@@ -34,7 +36,8 @@ async def test_investigation(txn_id_str: str, tenant_id_str: str):
             feature_repo=feature_repo,
             anomaly_repo=anomaly_repo,
             agent_log_repo=log_repo,
-            config_repo=config_repo
+            config_repo=config_repo,
+            validation_service=validation_service
         )
         
         context = AgentContext(transaction_id=txn_id, tenant_id=tenant_id)
@@ -51,3 +54,6 @@ if __name__ == "__main__":
         asyncio.run(test_investigation(sys.argv[1], sys.argv[2]))
     else:
         print("Usage: python3 test_investigation.py <txn_id> <tenant_id>")
+
+
+

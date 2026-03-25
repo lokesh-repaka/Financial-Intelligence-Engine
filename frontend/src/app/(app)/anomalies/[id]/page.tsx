@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { getAnomalyDetail } from '@/services/anomaly.service';
 import { NarrativeCard } from '@/components/anomalies/NarrativeCard';
 import { AgentThoughtTrail } from '@/components/anomalies/AgentThoughtTrail';
+import { AnomalyFeedbackActions } from '@/components/anomalies/AnomalyFeedbackActions';
 import { DollarSign, ShieldAlert, Database, History } from 'lucide-react';
 import Link from 'next/link';
 import { clsx, type ClassValue } from 'clsx';
@@ -75,16 +76,23 @@ export default function AnomalyDetailPage() {
         </div>
       </div>
 
-      <NarrativeCard 
-        narrative={agent_narrative}
-        riskLevel={anomaly.risk_level}
-        confidence={anomaly.confidence}
-        toolsUsed={tools_used}
-        ruleScore={anomaly.rule_score}
-        statScore={anomaly.stat_score}
-        mlScore={anomaly.ml_score}
-        hybridScore={anomaly.hybrid_score}
-      />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="lg:col-span-2">
+          <NarrativeCard 
+            narrative={agent_narrative}
+            riskLevel={anomaly.risk_level}
+            confidence={anomaly.confidence}
+            toolsUsed={tools_used}
+            ruleScore={anomaly.rule_score}
+            statScore={anomaly.stat_score}
+            mlScore={anomaly.ml_score}
+            hybridScore={anomaly.hybrid_score}
+          />
+        </div>
+        <div className="lg:col-span-1">
+          <AnomalyFeedbackActions anomalyId={anomaly.id} />
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         {/* Transaction Context */}

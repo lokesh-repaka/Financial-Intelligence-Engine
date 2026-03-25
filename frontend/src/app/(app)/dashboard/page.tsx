@@ -7,14 +7,17 @@ import { RiskTrendChart } from '@/components/dashboard/RiskTrendChart';
 import { RiskDistributionChart } from '@/components/dashboard/RiskDistributionChart';
 import { TopRiskyTable } from '@/components/dashboard/TopRiskyTable';
 import { Play, Loader2 } from 'lucide-react';
-import { triggerPipeline } from '@/services/pipeline.service';
+import { triggerPipeline, getModelReadiness } from '@/services/pipeline.service';
 import { PipelineProgress } from '@/components/dashboard/PipelineProgress';
+import { ModelReadinessStatus } from '@/components/ai/ModelReadinessStatus';
 
 export default function DashboardPage() {
   const { overview, distribution, topRisky, isLoading, error } = useDashboard();
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [isTriggering, setIsTriggering] = useState(false);
   const [riskMetric, setRiskMetric] = useState<'volume' | 'count'>('volume');
+  const [modelStatus, setModelStatus] = useState<any>(null);
+  const [loadingModels, setLoadingModels] = useState(true);
   
   // WebSocket Live Analysis State
   const [showLiveAnalysis, setShowLiveAnalysis] = useState(false);
@@ -25,6 +28,20 @@ export default function DashboardPage() {
     if (typeof window !== 'undefined') {
       setTenantId(localStorage.getItem('tenant_id') || "00000000-0000-0000-0000-000000000000");
     }
+    
+    // Fetch model readiness
+    const fetchReadiness = async () => {
+      try {
+        const status = await getModelReadiness();
+        setModelStatus(status);
+      } catch (err) {
+        console.error('Failed to fetch model readiness:', err);
+      } finally {
+        setLoadingModels(false);
+      }
+    };
+    
+    fetchReadiness();
   }, []);
 
   const handleRunPipeline = React.useCallback(async () => {
@@ -41,10 +58,20 @@ export default function DashboardPage() {
     }
   }, []);
 
-  const handlePipelineComplete = () => {
+  const handlePipelineComplete = (result?: any) => {
     setActiveJobId(null);
-    // Refresh dashboard data
-    window.location.reload();
+    // If result contains model status updates, apply them
+    if (result && result.models) {
+      setModelStatus(result.models);
+    }
+    // Refresh dashboard data after a delay to allow DB consistency
+    setTimeout(() => {
+      window.location.reload();
+    }, 1000);
+  };
+
+  const handlePipelineFailure = () => {
+    setActiveJobId(null);
   };
 
   if (isLoading) {
@@ -65,12 +92,10 @@ export default function DashboardPage() {
 
   if (!overview) return null;
 
-  // Convert to Number to avoid string concatenation bug
   const hAmt = Number(overview.high_risk_amount || 0);
   const mAmt = Number(overview.medium_risk_amount || 0);
   const lAmt = Number(overview.low_risk_amount || 0);
 
-  // Calculate percentages based on selected metric
   const totalAnalyzedAmount = hAmt + mAmt + lAmt;
   const totalAnalyzedCount = (overview.high_risk_count || 0) + (overview.medium_risk_count || 0) + (overview.low_risk_count || 0);
 
@@ -86,10 +111,6 @@ export default function DashboardPage() {
     lowPct = totalAnalyzedCount > 0 ? (overview.low_risk_count / totalAnalyzedCount) * 100 : 0;
   }
 
-  const handlePipelineFailure = () => {
-    setActiveJobId(null);
-  };
-
   return (
     <main className="p-8 max-w-7xl mx-auto space-y-8 pb-20 relative">
       {/* Background Job Progress */}
@@ -104,11 +125,14 @@ export default function DashboardPage() {
       )}
 
       <header className="flex justify-between items-end">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">Risk Intelligence Dashboard</h1>
-          <p className="text-gray-500 dark:text-gray-400">Real-time financial anomaly monitoring</p>
+        <div className="space-y-4">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">Risk Intelligence Dashboard</h1>
+            <p className="text-gray-500 dark:text-gray-400">Real-time financial anomaly monitoring</p>
+          </div>
+          <ModelReadinessStatus status={modelStatus} loading={loadingModels} />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pb-1">
           <button 
             onClick={handleRunPipeline}
             disabled={isTriggering || !!activeJobId}

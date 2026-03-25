@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from pydantic import BaseModel
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 class ToolResult(BaseModel):
     score: float           # 0.0 – 1.0 normalized anomaly score
@@ -24,4 +24,8 @@ class ITool(ABC):
     @abstractmethod
     async def run(self, input_data: Dict[str, Any]) -> ToolResult:
         """Execute the tool with given data, return scored result."""
+        pass
+
+    def set_model_path(self, path: str):
+        """Optionally set a specific model file path to use for inference."""
         pass

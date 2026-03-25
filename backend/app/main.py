@@ -1,10 +1,16 @@
 import time
 import uuid
+import warnings
 from datetime import datetime
 from fastapi import FastAPI, Depends, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.encoders import jsonable_encoder
+
+# Suppress known third-party library warnings to keep logs clean
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="scipy.linalg.basic")
+warnings.filterwarnings("ignore", category=UserWarning, module="pydantic._internal._fields")
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="passlib.utils")
 
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
@@ -13,9 +19,9 @@ from slowapi.errors import RateLimitExceeded
 from app.config import settings
 from app.api.dependencies import get_tenant_repo
 from app.core.interfaces.repo_interface import ITenantRepo
-from app.core.exceptions import LLMError, ValidationError, NotFoundError, ProcessingError, BaseAppException
+from app.core.exceptions import LLMError, ValidationError, NotFoundError, ProcessingError, AuthError, BaseAppException
 from app.domain.schemas.common import APIResponse, ErrorDetail, ResponseMeta
-from app.api.v1 import auth, upload, pipeline, dashboard, anomalies, config, insights, reports, copilot
+from app.api.v1 import auth, upload, pipeline, dashboard, anomalies, config, insights, reports, copilot, models, validation, monitoring, tenants
 
 # ENH-01: Rate Limiting
 limiter = Limiter(key_func=get_remote_address)
@@ -30,7 +36,12 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # GAP-04: CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=[
+        "http://localhost:3000", 
+        "http://localhost:3001",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:3001"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -83,6 +94,9 @@ async def app_exception_handler(request: Request, exc: BaseAppException):
     elif isinstance(exc, ProcessingError):
         status_code = 500
         code = "PROCESSING_ERROR"
+    elif isinstance(exc, AuthError):
+        status_code = 401
+        code = "AUTH_ERROR"
     return create_error_response(code=code, message=exc.message, request_id=request.state.request_id, details=exc.details, status_code=status_code)
 
 @app.exception_handler(Exception)
@@ -99,11 +113,15 @@ app.include_router(config.router, prefix=f"{settings.API_V1_STR}/config", tags=[
 app.include_router(insights.router, prefix=f"{settings.API_V1_STR}/insights", tags=["insights"])
 app.include_router(reports.router, prefix=f"{settings.API_V1_STR}/reports", tags=["reports"])
 app.include_router(copilot.router, prefix=f"{settings.API_V1_STR}/copilot", tags=["copilot"])
+app.include_router(models.router, prefix=f"{settings.API_V1_STR}/models", tags=["models"])
+app.include_router(validation.router, prefix=f"{settings.API_V1_STR}/validation", tags=["validation"])
+app.include_router(monitoring.router, prefix=f"{settings.API_V1_STR}/monitoring", tags=["monitoring"])
+app.include_router(tenants.router, prefix=f"{settings.API_V1_STR}/tenants", tags=["tenants"])
 
 @app.get("/")
 async def root():
     from fastapi.responses import RedirectResponse
-    return RedirectResponse(url="/dashboard")
+    return RedirectResponse(url="/docs")
 
 @app.get("/health")
 async def health_check(repo: ITenantRepo = Depends(get_tenant_repo)):

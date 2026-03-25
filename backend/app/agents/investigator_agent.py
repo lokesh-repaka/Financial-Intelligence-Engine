@@ -1,18 +1,20 @@
-
-
 from typing import List, Dict, Any, Tuple, Optional, AsyncGenerator, Callable
 from uuid import UUID
 import asyncio
 import json
 import logging
+import pandas as pd
 from datetime import datetime
 
 from app.agents.base_agent import BaseAgent
 from app.core.interfaces.agent_interface import AgentContext, AgentResult
 from app.core.interfaces.llm_interface import ILLMClient
-from app.core.interfaces.tool_interface import ITool
+from app.core.interfaces.tool_interface import ITool, ToolResult
 from app.core.interfaces.repo_interface import IAnomalyRepo, IAgentLogRepo, IFeatureRepo, ITransactionRepo, ITenantConfigRepo
 from app.core.exceptions import ProcessingError, NotFoundError
+from app.services.data_validation_service import DataValidationService
+from app.services.model_readiness_service import ModelPaths
+from app.core.ml.constants import FEATURE_COLUMNS
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,8 @@ class InvestigatorAgent(BaseAgent):
         anomaly_repo: IAnomalyRepo,
         agent_log_repo: IAgentLogRepo,
         config_repo: ITenantConfigRepo,
+        validation_service: DataValidationService,
+        model_paths: Optional[ModelPaths] = None,
     ):
         self._llm = llm
         self._rule_tool = rule_tool
@@ -42,6 +46,8 @@ class InvestigatorAgent(BaseAgent):
         self._anomaly_repo = anomaly_repo
         self._agent_log_repo = agent_log_repo
         self._config_repo = config_repo
+        self._validation_service = validation_service
+        self._model_paths = model_paths
 
     @property
     def name(self) -> str:
@@ -93,12 +99,46 @@ class InvestigatorAgent(BaseAgent):
                 "txn_count_last_24h": int(getattr(feat_model, "txn_count_last_24h", 0) or 0),
                 "is_weekend": bool(getattr(feat_model, "is_weekend", False)),
                 "data_quality": "High" if feat_model else "Insufficient historical data",
-                "pre_fetched_history": history # Injected for LSTM tool
+                "pre_fetched_history": history, # Injected for LSTM tool
+                "context": context # Injected for per-tenant model loading
             }
 
+            # --- DATA VALIDATION (F22) ---
+            feat_df = pd.DataFrame([{col: features.get(col, 0) for col in FEATURE_COLUMNS}])
+            val_result = self._validation_service.validate_inference_data(feat_df)
+            
+            if val_result.severity == "critical":
+                error_msg = f"Critical data validation failure: {val_result.failures[0]}"
+                yield {"step_type": "thought", "content": f"ABORTING: {error_msg}"}
+                await self._log_step(context.transaction_id, "error", error_msg)
+                raise ProcessingError(error_msg)
+
             # 2. Action: Parallel Execute Tools
+            # Configure tools with checked paths if available
+            if self._model_paths:
+                if self._model_paths.has_isolation_forest():
+                    self._ml_tool.set_model_path(self._model_paths.isolation_forest)
+                if self._model_paths.has_autoencoder():
+                    self._ae_tool.set_model_path(self._model_paths.autoencoder)
+                if self._model_paths.has_lstm():
+                    self._lstm_tool.set_model_path(self._model_paths.lstm)
+
             tools = [self._rule_tool, self._stat_tool, self._ml_tool, self._ae_tool, self._lstm_tool]
-            tasks = [tool.run(features) for tool in tools]
+            
+            # Execute tools, but handle unavailable models
+            async def run_tool(tool):
+                # If model is unavailable and it's an ML tool, return neutral result
+                if self._model_paths:
+                    if tool.name == "isolation_forest" and not self._model_paths.has_isolation_forest():
+                        return ToolResult(score=0.5, is_anomaly=False, raw_output={"status": "model_unavailable"}, confidence=0.0)
+                    if tool.name == "autoencoder" and not self._model_paths.has_autoencoder():
+                        return ToolResult(score=0.5, is_anomaly=False, raw_output={"status": "model_unavailable"}, confidence=0.0)
+                    if tool.name == "lstm_forecaster" and not self._model_paths.has_lstm():
+                        return ToolResult(score=0.5, is_anomaly=False, raw_output={"status": "model_unavailable"}, confidence=0.0)
+                
+                return await tool.run(features)
+
+            tasks = [run_tool(tool) for tool in tools]
             results_list = await asyncio.gather(*tasks)
             
             tool_results = {tool.name: res for tool, res in zip(tools, results_list)}
@@ -180,38 +220,51 @@ Keep it extremely brief. No conversational filler."""
         ml_tools = ["isolation_forest", "autoencoder", "lstm_forecaster"]
         classic_tools = ["rule_engine", "statistical_engine"]
         
-        ml_triggered = any(tool_results[t].score > 0.4 for t in ml_tools)
-        classic_triggered = any(tool_results[t].score > 0.4 for t in classic_tools)
-        
-        # Agreement factor
-        all_scores = [r.score for r in tool_results.values()]
-        avg_score = sum(all_scores) / len(all_scores)
-        
-        # If only ML triggers, reduce confidence (black-box penalty)
-        confidence_modifier = 1.0
-        if ml_triggered and not classic_triggered:
-            confidence_modifier = 0.7 
-        
-        # If data quality is low, reduce confidence
-        if features["data_quality"] != "High":
-            confidence_modifier *= 0.6
+        if tool_results:
+            ml_triggered = any(tool_results[t].score > 0.4 for t in ml_tools if t in tool_results)
+            classic_triggered = any(tool_results[t].score > 0.4 for t in classic_tools if t in tool_results)
+            
+            # Agreement factor
+            all_scores = [r.score for r in tool_results.values()]
+            avg_score = sum(all_scores) / len(all_scores) if all_scores else 0
+            
+            # If only ML triggers, reduce confidence (black-box penalty)
+            confidence_modifier = 1.0
+            if ml_triggered and not classic_triggered:
+                confidence_modifier = 0.7 
+            
+            # If data quality is low, reduce confidence
+            if features["data_quality"] != "High":
+                confidence_modifier *= 0.6
 
-        # Final agreement count
-        is_anomaly = risk_level in ("Medium", "High")
-        agreement_count = sum(1 for r in tool_results.values() if r.is_anomaly == is_anomaly)
-        base_confidence = agreement_count / len(tool_results)
-        
-        final_confidence = round(base_confidence * confidence_modifier, 2)
+            # Final agreement count
+            is_anomaly = risk_level in ("Medium", "High")
+            agreement_count = sum(1 for r in tool_results.values() if r.is_anomaly == is_anomaly)
+            base_confidence = agreement_count / len(tool_results)
+            
+            final_confidence = round(base_confidence * confidence_modifier, 2)
 
-        # Categorize tools for frontend display
-        primary = [t.replace('_', ' ').title() for t, r in tool_results.items() if r.score >= 0.5]
-        supporting = [t.replace('_', ' ').title() for t, r in tool_results.items() if 0.2 < r.score < 0.5]
+            # Categorize tools for frontend display
+            primary = [t.replace('_', ' ').title() for t, r in tool_results.items() if r.score >= 0.5]
+            supporting = [t.replace('_', ' ').title() for t, r in tool_results.items() if 0.2 < r.score < 0.5]
+            
+            rule_score = round(tool_results["rule_engine"].score * 100, 2)
+            stat_score = round(tool_results["statistical_engine"].score * 100, 2)
+            max_ml = max(tool_results["isolation_forest"].score, tool_results["autoencoder"].score, tool_results["lstm_forecaster"].score)
+            ml_score = round(max_ml * 100, 2)
+        else:
+            final_confidence = 0.0
+            primary = []
+            supporting = []
+            rule_score = 0.0
+            stat_score = 0.0
+            ml_score = 0.0
 
         anomaly_data = {
             "transaction_id": txn_id,
-            "rule_score": round(tool_results["rule_engine"].score * 100, 2),
-            "stat_score": round(tool_results["statistical_engine"].score * 100, 2),
-            "ml_score": round(max(tool_results["isolation_forest"].score, tool_results["autoencoder"].score, tool_results["lstm_forecaster"].score) * 100, 2),
+            "rule_score": rule_score,
+            "stat_score": stat_score,
+            "ml_score": ml_score,
             "hybrid_score": hybrid_score,
             "risk_level": risk_level,
             "agent_narrative": narrative,
@@ -226,9 +279,6 @@ Keep it extremely brief. No conversational filler."""
         await self._anomaly_repo.upsert(anomaly_data)
 
     async def _log_step(self, txn_id: UUID, step_type: str, content: str):
-        # We need immediate commit so WebSocket can see it
-        # But we are often called inside a db.begin() block in the worker
-        # To bypass, we use a fresh session for logging
         from app.infrastructure.database.session import AsyncSessionLocal
         async with AsyncSessionLocal() as log_db:
             try:
@@ -240,15 +290,18 @@ Keep it extremely brief. No conversational filler."""
             except Exception as e:
                 logger.error(f"Failed to persist live log: {e}")
 
-    def _compute_hybrid_score(self, tool_results: Dict[str, Any], config: Dict[str, Any]) -> Tuple[float, str]:
-        # 1. Extract Weights
-        rw = float(config.get("rule_weight", 0.3))
-        sw = float(config.get("stat_weight", 0.15))
-        ifw = float(config.get("if_weight", 0.15))
-        aew = float(config.get("ae_weight", 0.2))
-        lw = float(config.get("lstm_weight", 0.2))
-
-        weights = {"rule": rw, "stat": sw, "if": ifw, "ae": aew, "lstm": lw}
+    def _compute_hybrid_score(self, tool_results: Dict[str, ToolResult], config: Dict[str, Any]) -> Tuple[float, str]:
+        if not tool_results:
+            return 0.0, "Low"
+            
+        # 1. Extract base Weights
+        weights = {
+            "rule": float(config.get("rule_weight", 0.3)),
+            "stat": float(config.get("stat_weight", 0.15)),
+            "if": float(config.get("if_weight", 0.15)),
+            "ae": float(config.get("ae_weight", 0.2)),
+            "lstm": float(config.get("lstm_weight", 0.2))
+        }
         
         # 2. Extract Raw Scores (0.0 - 1.0)
         scores = {
@@ -259,42 +312,41 @@ Keep it extremely brief. No conversational filler."""
             "lstm": tool_results["lstm_forecaster"].score
         }
 
-        # 3. Apply Power Scaling to spread the distribution (fixes the 40-50 bucket issue)
-        # We use a power of 1.5 to push lower scores down and higher scores up
+        # 3. Handle model availability
+        if self._model_paths:
+            if not self._model_paths.has_isolation_forest():
+                weights["if"] = 0.0
+            if not self._model_paths.has_autoencoder():
+                weights["ae"] = 0.0
+            if not self._model_paths.has_lstm():
+                weights["lstm"] = 0.0
+
+        # 4. Apply non-linear scaling
+        # Use 1.5 power to spread scores but keep high values strong
         for k in scores:
             scores[k] = scores[k] ** 1.5
             
-        # 4. Normalize weights based on active tools
+        # 5. Normalize weights
         total_w = sum(weights.values())
         if total_w > 0:
             for k in weights: weights[k] /= total_w
+        else:
+            return 0.0, "Low"
 
-        # 5. Calculate Weighted Hybrid Score (0-100)
+        # 6. Calculate Weighted Hybrid Score (0-100)
         hybrid_raw = sum(weights[k] * scores[k] for k in weights) * 100
         
-        # 6. Final Sigmoid-like Scaling for "S-Curve" distribution
-        # This ensures we get more 'definitive' Low and High scores
-        if hybrid_raw > 0:
-            # Simple contrast enhancement
-            if hybrid_raw < 30: hybrid = hybrid_raw * 0.8
-            elif hybrid_raw > 70: hybrid = min(100, hybrid_raw * 1.2)
-            else: hybrid = hybrid_raw
-        else:
-            hybrid = 0.0
-
         # 7. Risk Level Assignment
         h_min = config.get("high_score_min", 70)
         m_min = config.get("medium_score_min", 40)
 
-        if hybrid >= h_min: risk_level = "High"
-        elif hybrid >= m_min: risk_level = "Medium"
+        if hybrid_raw >= h_min: risk_level = "High"
+        elif hybrid_raw >= m_min: risk_level = "Medium"
         else: risk_level = "Low"
 
-        return round(hybrid, 2), risk_level
+        return round(hybrid_raw, 2), risk_level
 
     async def _fetch_lstm_history(self, user_id: str, tenant_id: UUID, current_txn_date: datetime) -> List[Dict[str, Any]]:
-        """Fetch user history from current repo session."""
-
         from app.domain.models.transaction import Transaction
         from app.domain.models.feature import Feature
         from sqlalchemy import select, desc

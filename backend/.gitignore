@@ -1,0 +1,15 @@
+
+.venv/
+.venv_new/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+mlflow.db
+mlflow 2.db
+backend.log
+err.log
+startup.log
+mlruns/
+mlflow_artifacts/
+gx/uncommitted/
+artifacts/

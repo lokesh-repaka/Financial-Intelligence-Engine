@@ -1,0 +1,14 @@
+artifact_uri: file:///Users/lokeshrepaka/Desktop/Finance%20anomoly%20detection/mlruns/0/df24eab47dbb43ba83623dc932a9dbbc/artifacts
+end_time: 1774103759644
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: df24eab47dbb43ba83623dc932a9dbbc
+run_name: burly-lynx-293
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1774103758889
+status: 3
+tags: []
+user_id: lokeshrepaka

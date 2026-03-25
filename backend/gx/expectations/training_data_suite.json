@@ -1,0 +1,208 @@
+{
+  "expectations": [
+    {
+      "id": "4bd74d12-4ac9-483c-a416-d20162905c92",
+      "kwargs": {
+        "column_list": [
+          "amount",
+          "z_score",
+          "deviation_ratio",
+          "amount_vs_user_avg",
+          "txn_count_last_24h",
+          "freq_ratio",
+          "day_of_week",
+          "is_weekend"
+        ]
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_table_columns_to_match_ordered_list"
+    },
+    {
+      "id": "3913559e-998e-4dbf-83a3-6f65536c4336",
+      "kwargs": {
+        "max_value": 10000000,
+        "min_value": 10
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_table_row_count_to_be_between"
+    },
+    {
+      "id": "92821967-772e-4c09-bb1f-718c07973f90",
+      "kwargs": {
+        "column": "amount"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "659bd3aa-f93e-4347-a612-69ec1c3b72b5",
+      "kwargs": {
+        "column": "amount",
+        "max_value": 10000000.0,
+        "min_value": 0.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_between"
+    },
+    {
+      "id": "83c3e3e5-22b1-4132-bdf9-24dcd61afcd8",
+      "kwargs": {
+        "column": "amount",
+        "type_": "float"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_of_type"
+    },
+    {
+      "id": "7f4651ba-a248-4e5d-8618-ef13af082881",
+      "kwargs": {
+        "column": "z_score",
+        "mostly": 0.9
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "e0c6a31f-128b-4683-a97d-6b5c16911b5d",
+      "kwargs": {
+        "column": "z_score",
+        "max_value": 5.0,
+        "min_value": -5.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_mean_to_be_between"
+    },
+    {
+      "id": "afae0697-ad90-4f2a-8364-c4f13c91934f",
+      "kwargs": {
+        "column": "z_score",
+        "max_value": 50.0,
+        "min_value": -50.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_between"
+    },
+    {
+      "id": "c07b0242-509d-4660-b309-fa65a3b00cf5",
+      "kwargs": {
+        "column": "deviation_ratio",
+        "mostly": 0.9
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "f1b536fd-b5bb-449c-aa12-e3a8892bdba9",
+      "kwargs": {
+        "column": "deviation_ratio",
+        "max_value": 5.0,
+        "min_value": -5.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_mean_to_be_between"
+    },
+    {
+      "id": "04b279a8-a4a0-478a-87f2-9eecc6d5d67e",
+      "kwargs": {
+        "column": "amount_vs_user_avg",
+        "mostly": 0.9
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "278b1a6b-aa18-469c-9531-42e6e98203f1",
+      "kwargs": {
+        "column": "amount_vs_user_avg",
+        "max_value": 1000.0,
+        "min_value": 0.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_between"
+    },
+    {
+      "id": "2e1f8913-e391-41c3-9158-f2e8aace6d75",
+      "kwargs": {
+        "column": "is_weekend",
+        "value_set": [
+          0,
+          1
+        ]
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_in_set"
+    },
+    {
+      "id": "19cd14f4-4633-401b-876c-3867b838b183",
+      "kwargs": {
+        "column": "is_weekend",
+        "max_value": 0.5,
+        "min_value": 0.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_mean_to_be_between"
+    },
+    {
+      "id": "2f7f821c-59d6-4103-9cc3-a1af8bfe8f6b",
+      "kwargs": {
+        "column": "day_of_week",
+        "max_value": 6.0,
+        "min_value": 0.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_between"
+    },
+    {
+      "id": "45fbbf4a-0ba3-46af-b082-a58dd4aa9ec7",
+      "kwargs": {
+        "column": "day_of_week"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "a5613441-f858-4a79-a824-b052eb96dca5",
+      "kwargs": {
+        "column": "txn_count_last_24h",
+        "max_value": 2000.0,
+        "min_value": 0.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_between"
+    },
+    {
+      "id": "b5a18901-4fd0-438e-bd47-3638799da9a1",
+      "kwargs": {
+        "column": "txn_count_last_24h",
+        "max_value": 100.0,
+        "min_value": 0.0
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_mean_to_be_between"
+    }
+  ],
+  "id": "4315182c-807b-4571-a499-ab45bd225fa8",
+  "meta": {
+    "great_expectations_version": "1.8.1"
+  },
+  "name": "training_data_suite",
+  "notes": null
+}

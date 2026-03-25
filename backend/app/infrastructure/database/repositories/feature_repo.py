@@ -2,10 +2,11 @@ from typing import Optional, Dict, Any, List
 from uuid import UUID
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core.interfaces.repo_interface import IFeatureRepo
 from app.domain.models.feature import Feature
+from app.domain.models.transaction import Transaction
 
 logger = logging.getLogger(__name__)
 
@@ -61,3 +62,12 @@ class PostgresFeatureRepo(IFeatureRepo):
     async def get_by_transaction_id(self, txn_id: UUID) -> Optional[Feature]:
         result = await self.session.execute(select(Feature).where(Feature.transaction_id == txn_id))
         return result.scalar_one_or_none()
+
+    async def count_by_tenant(self, tenant_id: UUID) -> int:
+        query = (
+            select(func.count(Feature.transaction_id))
+            .join(Transaction, Feature.transaction_id == Transaction.id)
+            .where(Transaction.tenant_id == tenant_id)
+        )
+        result = await self.session.execute(query)
+        return result.scalar() or 0

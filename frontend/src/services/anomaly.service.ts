@@ -1,6 +1,7 @@
-import { apiGet } from './api';
+import { apiGet, apiPost } from './api';
 import { AnomalyListItem } from '../types/dashboard';
 import { PaginatedResponse } from '../types/api';
+import { FeedbackCreate, FeedbackResponse } from '../types/feedback';
 
 export async function listAnomalies(params: {
   page?: number;
@@ -20,6 +21,14 @@ export async function getAnomalyDetail(id: string): Promise<any> {
   const response = await apiGet<any>(`/anomalies/${id}`);
   if (!response.success || !response.data) {
     throw new Error(response.error?.message || 'Failed to fetch anomaly details');
+  }
+  return response.data;
+}
+
+export async function submitAnomalyFeedback(anomalyId: string, feedback: FeedbackCreate): Promise<FeedbackResponse> {
+  const response = await apiPost<FeedbackResponse>(`/anomalies/${anomalyId}/feedback`, feedback);
+  if (!response.success || !response.data) {
+    throw new Error(response.error?.message || 'Failed to submit feedback');
   }
   return response.data;
 }

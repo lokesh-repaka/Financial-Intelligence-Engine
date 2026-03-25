@@ -38,13 +38,17 @@ class Settings(BaseSettings):
     STAT_ANOMALY_THRESHOLD: float = 0.35
 
     # ML Engine Settings
+    MODEL_ARTIFACTS_ROOT: str = "ml_training/artifacts"
     ISOLATION_FOREST_MODEL_PATH: str = "ml_training/artifacts/isolation_forest.joblib"
+    ISOLATION_FOREST_MODEL_URI: str = "models:/IsolationForest/Production"
     AUTOENCODER_MODEL_PATH: str = "ml_training/artifacts/autoencoder.pt"
+    AUTOENCODER_MODEL_URI: str = "models:/Autoencoder/Production"
     AUTOENCODER_SCALER_PATH: str = "ml_training/artifacts/scaler.joblib"
     AUTOENCODER_THRESHOLD_PATH: str = "ml_training/artifacts/threshold.joblib"
 
     # LSTM Settings
     LSTM_MODEL_PATH: str = "ml_training/artifacts/lstm.pt"
+    LSTM_MODEL_URI: str = "models:/LSTMForecaster/Production"
     LSTM_SCALER_PATH: str = "ml_training/artifacts/lstm_scaler.joblib"
     LSTM_THRESHOLD_PATH: str = "ml_training/artifacts/lstm_threshold.joblib"
 
@@ -53,7 +57,14 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/0"
 
+    # MLflow Settings
+    MLFLOW_TRACKING_URI: str = "http://localhost:5001"
+    MLFLOW_EXPERIMENT_NAME: str = "financial-anomaly-detection"
+
     # API Version
     API_V1_STR: str = "/api/v1"
+
+    # Retraining Settings
+    RETRAINING_THRESHOLD: int = 10000
 
 settings = Settings()
